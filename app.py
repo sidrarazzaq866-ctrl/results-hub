@@ -336,7 +336,7 @@ def build_docx():
             doc.add_picture(io.BytesIO(it["png"]), width=Inches(5.6))
             doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
             p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p.add_run(f"Figure {fi}. ").bold = True; p.add_run(it["cap"])
+           p.add_run(it.get("prefix") or f"Figure {fi}. ").bold = True; p.add_run(it["cap"])
         else:
             ti += 1
             p = doc.add_paragraph(); p.add_run(f"Table {ti}. ").bold = True; p.add_run(it["cap"])
