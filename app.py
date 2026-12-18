@@ -335,13 +335,18 @@ def build_docx():
             fi += 1
             doc.add_picture(io.BytesIO(it["png"]), width=Inches(5.6))
             doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-           p.add_run(it.get("prefix") or f"Figure {fi}. ").bold = True; p.add_run(it["cap"])
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.add_run(it.get("prefix") or f"Figure {fi}. ").bold = True
+            p.add_run(it["cap"])
         else:
             ti += 1
-            p = doc.add_paragraph(); p.add_run(f"Table {ti}. ").bold = True; p.add_run(it["cap"])
+            p = doc.add_paragraph()
+            p.add_run(f"Table {ti}. ").bold = True
+            p.add_run(it["cap"])
             df = it["df"]
-            t = doc.add_table(rows=1, cols=len(df.columns)); t.style = "Table Grid"
+            t = doc.add_table(rows=1, cols=len(df.columns))
+            t.style = "Table Grid"
             for i, col in enumerate(df.columns):
                 t.rows[0].cells[i].text = str(col)
             for _, r in df.iterrows():
@@ -349,9 +354,9 @@ def build_docx():
                 for i, v in enumerate(r):
                     cells[i].text = f"{v:.5g}" if isinstance(v, (float, np.floating)) else str(v)
             doc.add_paragraph()
-    b = io.BytesIO(); doc.save(b)
+    b = io.BytesIO()
+    doc.save(b)
     return b.getvalue()
-
 def report_tab():
     rep = st.session_state.report
     if not rep:
