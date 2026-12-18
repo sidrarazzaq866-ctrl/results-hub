@@ -235,29 +235,93 @@ REF = pd.DataFrame([
     ["380-450", "M-O stretching, octahedral site (spinel ferrite)"]], columns=["Wavenumber (cm⁻¹)", "Typical assignment"])
 
 def ftir_tab():
-    up = st.file_uploader("FTIR file (wavenumber and signal)", type=TYPES, key="ft")
+    from matplotlib.ticker import MultipleLocator
+    up = st.file_uploader("FTIR file (wavenumber and % transmittance)", type=TYPES, key="ft")
     if not up:
-        st.info("Upload a file with wavenumber and transmittance or absorbance.")
+        st.info("Upload a file with wavenumber in the first column and transmittance in the second. Make one graph per sample.")
         return
     df = load(up)
-    a, b, c = st.columns(3)
-    xc, yc = a.selectbox("Wavenumber column", list(df.columns), 0), b.selectbox("Signal column", list(df.columns), min(1, df.shape[1] - 1))
-    mode = c.radio("Signal type", ["Transmittance", "Absorbance"], horizontal=True)
-    prom = st.slider("Peak sensitivity (%)", 1, 50, 8)
-    x, y = df[xc].values.astype(float), df[yc].values.astype(float)
-    sig = -y if mode == "Transmittance" else y
-    pk, _ = find_peaks(sig, prominence=prom / 100 * (sig.max() - sig.min()))
-    fig, ax = plt.subplots(figsize=(7, 4))
-    ax.plot(x, y, color="#1f3b57", lw=1)
-    for p in pk:
-        ax.annotate(f"{x[p]:.0f}", (x[p], y[p]), xytext=(0, -10 if mode == "Transmittance" else 6),
-                    textcoords="offset points", ha="center", fontsize=7, rotation=90)
-    ax.invert_xaxis(); ax.set_xlabel("Wavenumber (cm⁻¹)"); ax.set_ylabel(mode + " (a.u.)")
+    a, b = st.columns(2)
+    xc = a.selectbox("Wavenumber column", list(df.columns), 0)
+    yc = b.selectbox("Signal column", list(df.columns), min(1, df.shape[1] - 1))
+    o = np.argsort(df[xc].values)
+    x, y = df[xc].values[o].astype(float), df[yc].values[o].astype(float)
+    rng = float(y.max() - y.min())
+
+    lab = st.text_area("Text inside the graph (one line per row)", "NiFe2O4\nPure", height=80, key="ftlab" + up.name)
+    c1, c2, c3, c4 = st.columns(4)
+    xl_left = c1.number_input("X axis left (cm⁻¹)", value=4000.0)
+    xl_right = c2.number_input("X axis right (cm⁻¹)", value=500.0)
+    ylo = c3.number_input("Y min", value=float(np.floor((y.min() - 0.18 * rng) / 5) * 5), key="ylo" + up.name)
+    yhi = c4.number_input("Y max", value=float(np.ceil((y.max() + 0.08 * rng) / 5) * 5), key="yhi" + up.name)
+    d1, d2 = st.columns(2)
+    ylab = d1.text_input("Y label", "% Transmittance")
+    xlab = d2.text_input("X label", "Wavenumber (cm⁻¹)")
+    s1, s2, s3 = st.columns(3)
+    prom = s1.slider("Peak sensitivity (%)", 1, 30, 4)
+    pad = s2.checkbox("Instrument-style labels (03819)", True)
+    extra = s3.text_input("Add peaks by hand (cm⁻¹, with commas)", "")
+
+    thr = prom / 100 * rng
+    dips, _ = find_peaks(-y, prominence=thr)
+    tops, _ = find_peaks(y, prominence=thr)
+    cand = [(x[i], "Below") for i in dips] + [(x[i], "Above") for i in tops]
+    for t in extra.split(","):
+        try:
+            v = float(t)
+        except ValueError:
+            continue
+        if x.min() <= v <= x.max():
+            cand.append((x[np.abs(x - v).argmin()], "Below"))
+    cand = sorted(cand, key=lambda c: -c[0])
+
+    shown = []
+    if cand:
+        pk = pd.DataFrame({"Show": [True] * len(cand),
+                           "Wavenumber (cm⁻¹)": [float(round(c[0])) for c in cand],
+                           "Label position": [c[1] for c in cand]})
+        st.caption("Untick Show to remove a peak. You can also edit the wavenumber or move the label above or below the curve.")
+        ed = st.data_editor(pk, hide_index=True,
+                            column_config={"Label position": st.column_config.SelectboxColumn(options=["Above", "Below"])})
+        shown = [(float(r.iloc[1]), r.iloc[2]) for _, r in ed.iterrows() if r.iloc[0]]
+
+    with plt.rc_context({"font.family": "sans-serif", "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"]}):
+        fig, ax = plt.subplots(figsize=(6.5, 5))
+        ax.plot(x, y, color="#0000e6", lw=1.8)
+        for w, pos in shown:
+            yy = float(np.interp(w, x, y))
+            below = pos == "Below"
+            ax.plot(w, yy, marker="|", color="red", ms=12, mew=1.4, ls="none")
+            ax.annotate(f"{w:05.0f}" if pad else f"{w:.0f}", (w, yy), xytext=(0, -12 if below else 12),
+                        textcoords="offset points", rotation=90, color="red", fontsize=11,
+                        ha="center", va="top" if below else "bottom")
+        ax.set_xlim(xl_left, xl_right)
+        ax.set_ylim(ylo, yhi)
+        ax.xaxis.set_major_locator(MultipleLocator(500))
+        step = next(s for s in [1, 2, 5, 10, 20, 25, 50, 100] if (yhi - ylo) / s <= 10)
+        ax.yaxis.set_major_locator(MultipleLocator(step))
+        ax.tick_params(labelsize=12, direction="out", top=False, right=False)
+        for sp in ax.spines.values():
+            sp.set_linewidth(1.2)
+        ax.set_xlabel(xlab, fontsize=14, fontweight="bold")
+        ax.set_ylabel(ylab, fontsize=14, fontweight="bold")
+        if lab.strip():
+            ax.text(0.08, 0.95, lab, transform=ax.transAxes, va="top", ha="left", fontsize=14)
     st.pyplot(fig)
-    fig_buttons(fig, "ftir", "FTIR spectrum of the sample.", "f1")
-    tab = pd.DataFrame({"Wavenumber (cm⁻¹)": x[pk].round(1), "Signal": y[pk].round(3)})
-    st.dataframe(tab, hide_index=True)
-    table_buttons(tab, "ftir_peaks", "FTIR peak positions.", "f2")
+    data = png(fig)
+    plt.close(fig)
+
+    cap = st.text_input("Caption", "The FTIR spectrum of the sample.")
+    pre = st.text_input("Figure label (optional, e.g. Fig. No. 4.1)", "")
+    g1, g2 = st.columns(2)
+    g1.download_button("⬇ PNG (300 dpi)", data, "ftir.png", "image/png", key="f1d")
+    if g2.button("➕ Add figure to report", key="f1a"):
+        st.session_state.report.append({"id": uuid.uuid4().hex, "kind": "fig", "cap": cap, "png": data,
+                                        "prefix": (pre.strip() + " ") if pre.strip() else ""})
+        st.toast("Added to report")
+    if shown:
+        tab = pd.DataFrame({"Wavenumber (cm⁻¹)": [w for w, _ in shown]})
+        table_buttons(tab, "ftir_peaks", "FTIR peak positions.", "f2")
     with st.expander("Typical band ranges (check these against the papers you cite)"):
         st.dataframe(REF, hide_index=True)
 
